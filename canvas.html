@@ -8547,6 +8547,7 @@
       // Function to assign and store color if not already assigned
       async function assignUserColor() {
         if (cachedUserColor) return cachedUserColor;
+        if (!currentUser?.uid) return null;
 
         const { data, error } = await supabase
           .from('profiles')
@@ -22752,6 +22753,12 @@
         const didMove = libraryTreeDragState.moved;
         let updates = [];
         if (didMove) {
+          // Strip the CSS transition from displaced neighbours before the JS
+          // animation runs — otherwise the transition's 120ms lag fights the
+          // per-frame style.top writes and causes the converge-then-snap jitter.
+          libraryTreeDragState.baseEntries?.forEach((entry) => {
+            if (entry.id !== nodeId) entry.card?.classList.remove('displaced');
+          });
           startLibraryTreeEdgeFollow();
           updates = await animateLibraryTreeColumnToPackedPositions(libraryTreeDragState);
           stopLibraryTreeEdgeFollow();
