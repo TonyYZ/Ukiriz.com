@@ -2983,6 +2983,9 @@
         ) {
           calibrate(turtle, node.orientation, normalDir);
           const char = node.char;
+          // For c/g in a fuseau, force the hook to always face the +1 direction
+          // so the hook and its dynamic dot are consistent across branch sides.
+          const hookAlter = 'cg'.includes(char) && fuseauContext ? 1 : alter;
           if ('şç'.includes(char)) {
             const radius = UNIT / SCALE;
             const side = UNIT / 2 - radius;
@@ -3079,12 +3082,12 @@
           }
           if ('cg'.includes(char)) {
             turtle.forward(UNIT * (1 - 1 / SCALE));
-            turtle.right(90 * alter);
+            turtle.right(90 * hookAlter);
             turtle.forward(UNIT / SCALE);
             turtle.left(180);
             turtle.penup();
             turtle.forward(UNIT / SCALE);
-            turtle.right(90 * alter);
+            turtle.right(90 * hookAlter);
             turtle.penup();
             turtle.forward(UNIT / SCALE);
             turtle.pendown();
@@ -3152,7 +3155,7 @@
           if ('ã|-'.includes(char)) turtle.forward(UNIT);
 
           const forward = turtle.vector(1);
-          const right = turtle.vector(1, turtle.heading - 90 * alter);
+          const right = turtle.vector(1, turtle.heading - 90 * hookAlter);
           const pos = calcPos(char);
           const dist = calcDist(char);
           const gate = {
@@ -3163,14 +3166,14 @@
           if (dynamic) {
             turtle.penup();
             turtle.forward(-pos);
-            turtle.right(90 * alter);
+            turtle.right(90 * hookAlter);
             turtle.forward(dist);
             turtle.pendown();
             turtle.dot(UNIT / SCALE / 2);
             turtle.penup();
             turtle.right(180);
             turtle.forward(dist);
-            turtle.right(90 * alter);
+            turtle.right(90 * hookAlter);
             turtle.forward(pos);
             turtle.pendown();
           }
@@ -3185,6 +3188,20 @@
               0,
             );
           return Math.max(...node.branches.map((branch) => projectedLength(branch, direction)));
+        }
+        // Like projectedLength but counts only the leading run of direction-aligned
+        // elements in a series. A nested fuseau appended after the spine contributes
+        // only UNIT/SCALE in the outer direction and must not let it win the stem vote
+        // over an earlier, cleaner branch of the same true length.
+        function stemProjectedLength(branch, direction) {
+          if (branch.type === 'element') return branch.orientation === direction ? UNIT : UNIT / SCALE;
+          if (branch.type !== 'series') return projectedLength(branch, direction);
+          let length = 0;
+          for (const child of branch.children) {
+            if (child.type !== 'element' || child.orientation !== direction) break;
+            length += UNIT;
+          }
+          return length > 0 ? length : projectedLength(branch, direction);
         }
         function projectedWidth(node, direction) {
           if (node.type === 'element') return node.orientation === direction ? UNIT / SCALE : UNIT;
@@ -3250,6 +3267,13 @@
                   ? centeredRadius / 2
                   : UNIT / SCALE;
                 widths[drawIndex] = (widths[drawIndex] || 0) + gap;
+              } else if (first?.type === 'parallel') {
+                // Side branch opens with a nested fuseau whose branches all
+                // extend toward the adjacent outer branch. Reserve the full
+                // lateral span to prevent overlap — the aligned stem's
+                // projectedWidth (UNIT/SCALE) already acts as the gap.
+                const nestedWidth = perpendicularMeasure(first, direction);
+                widths[drawIndex] = (widths[drawIndex] || 0) + nestedWidth;
               }
               if (centeredRadius) widths[drawIndex] = (widths[drawIndex] || 0) + centeredRadius;
             }
@@ -3338,7 +3362,7 @@
           const stemIndex = chooseFuseauStemIndex(
             node,
             direction,
-            measured.map((entry) => entry.length),
+            measured.map((entry) => stemProjectedLength(entry.branch, direction)),
           );
           if (stemIndex < 0) {
             throw new ParseError('A fuseau needs at least one non-chevron branch for its stem');
