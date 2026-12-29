@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>动画观看任务</title>
+<!--
+  Experimenter notes
+  - Open the file directly. Optional prefill: animation_task.html?pid=P001
+  - The participant number sets the task order. Odd (group A): sentence task, then composition task. Even (group B): the reverse.
+  - animation_task.html#preview shows all 12 stimuli with their geometry (not linked from the participant interface).
+  - Every completed trial is also saved in this browser's localStorage, so a reload does not lose data.
+-->
+<style>
+:root{color-scheme:light;--ink:#2b2d30;--mute:#6a6e74;--line:#c9ccd0;--bg:#f3f3f2;--card:#fff;--resp:184px;--chrome:288px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.65 "PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+button,input,textarea{font:inherit;color:inherit}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer;user-select:none;-webkit-user-select:none}
+button:focus-visible,input:focus-visible{outline:3px solid #7d8794;outline-offset:2px}
+
+.page{max-width:30rem;margin:0 auto;padding:max(28px,6vh) 20px 40px}
+h1{font-size:1.4rem;line-height:1.4;margin:0 0 .8em;font-weight:600}
+p{margin:0 0 1em}
+.small{font-size:.875rem;color:var(--mute)}
+.main{display:block;width:100%;min-height:52px;margin-top:20px;border:0;border-radius:8px;background:#3d4249;color:#fff}
+.second{display:block;width:100%;min-height:48px;margin-top:12px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+label{display:block;font-weight:600;padding:0;margin:0 0 6px}
+input[type=text]{width:100%;height:50px;border:1px solid #9a9ea4;border-radius:8px;padding:0 14px;background:var(--card)}
+.err{color:#9b2c1f;min-height:1.7em;margin:12px 0 0;font-size:.9rem}
+textarea{width:100%;height:9rem;margin-top:12px;font:12px/1.4 monospace;border:1px solid var(--line);border-radius:8px;padding:8px}
+
+/* Trial screen: response area always keeps its space, so the scene never shifts. */
+.trial{min-height:100vh;min-height:100dvh;padding:10px 16px 16px;display:grid;justify-items:center;align-content:center;gap:10px}
+.progress{font-size:.85rem;color:var(--mute);line-height:1.4;font-variant-numeric:tabular-nums}
+.stage{position:relative;overflow:hidden;border-radius:6px;background:#e6e6e4;aspect-ratio:500/830;
+  height:min(calc(100vh - var(--chrome)),calc((100vw - 32px)*830/500),770px);
+  height:min(calc(100dvh - var(--chrome)),calc((100vw - 32px)*830/500),770px)}
+.stage>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stage>.obj{will-change:transform}
+.cross{position:absolute;inset:0;display:grid;place-items:center;background:#e6e6e4;color:#777;font-size:34px;line-height:1}
+.side{display:grid;gap:10px;width:min(100%,26rem);justify-items:center}
+.prompt{min-height:1.65em;text-align:center}
+.resp{width:100%;height:var(--resp);display:grid;gap:10px;align-content:start}
+.resp.off{visibility:hidden}
+.opt{min-height:54px;border:1px solid #9a9ea4;border-radius:8px;background:var(--card);padding:6px 12px}
+.cards{grid-template-columns:1fr 1fr;gap:14px;align-content:stretch}
+.card{border:1px solid #9a9ea4;border-radius:8px;background:#e6e6e4;padding:0;min-width:0;height:100%}
+.card svg{display:block;width:100%;height:100%}
+.card.used{border-style:dashed;border-color:var(--line);background:transparent;cursor:default}
+.card.used svg{visibility:hidden}
+.card,.piece{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.piece{position:absolute}
+.piece svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.piece.ghost{position:fixed;z-index:9999;pointer-events:none;margin:0}
+.lifted,.card.lifted svg{opacity:0}
+.card.lifted{opacity:1}
+@media (hover:hover){.opt:hover,.second:hover{background:#fafafa;border-color:#5f656d}.card:not(.used):hover{border-color:#3d4249}}
+@media (orientation:landscape) and (max-height:560px){
+  .trial{--chrome:52px;grid-template-columns:auto minmax(0,24rem);justify-content:center;column-gap:28px;align-items:center;row-gap:4px}
+  .progress{grid-column:1/-1}
+}
+.preview{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;padding:18px;font:12px/1.5 monospace}
+.preview .stage{height:auto;width:100%;margin-bottom:6px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><radialGradient id="ballShade" cx=".5" cy=".5" r=".72" fx=".34" fy=".26">
+  <stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".38" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#1c1512" stop-opacity="0"/><stop offset="1" stop-color="#1c1512" stop-opacity=".5"/>
+</radialGradient></defs></svg>
+<noscript>请启用 JavaScript 后重新打开本页面。</noscript>
+<script>
+'use strict';
+/* =====================================================================
+   1. PARAMETERS  (shared by every stimulus)
+   ===================================================================== */
+const CFG = {
+  elevation: 30,        // camera elevation in degrees: the 2:1 projection of classic 2.5D games
+  yaw: { building:45, ball:0, crocodile:0, cube:45, cylinder:0 }, // object orientation on the ground; tiles lie at 45 degrees
+  unit: 100,            // projection scale: SVG units per world unit
+  large: 2.45, small: 0.7, // projected size of larger / smaller object -> constant 3.5:1 ratio
+  gap: 0.6,             // edge-to-edge lateral gap in world units (no contact, no overlap)
+  practice: 1.5,        // size of both practice objects
+  clearance: 0.1,       // depth gap at start and end for the longest pairing
+};
+const TIME = { fixation:700, holdStart:600, move:4000, holdEnd:1500, blank:500 }; // ms
+const SHIFT = { x:.6, depth:.9 };   // each trial moves the whole scene by a random amount within +/- these limits (scene units)
+const VB = { x:-250, y:-458, w:500, h:830 };   // fixed image frame
+
+const CONDITIONS = [
+  { id:'building_ball_building-larger_ball-moves',   pair:['building','ball'],  larger:'building',  mover:'ball' },
+  { id:'building_ball_building-larger_static',        pair:['building','ball'],  larger:'building',  mover:'none' },  // nothing moves
+  { id:'crocodile_ball_crocodile-larger_ball-moves', pair:['crocodile','ball'], larger:'crocodile', mover:'ball' },
+  { id:'crocodile_ball_crocodile-larger_crocodile-moves', pair:['crocodile','ball'], larger:'crocodile', mover:'crocodile' },
+  { id:'crocodile_ball_ball-larger_ball-moves',      pair:['crocodile','ball'], larger:'ball',      mover:'ball' },
+  { id:'crocodile_ball_ball-larger_crocodile-moves', pair:['crocodile','ball'], larger:'ball',      mover:'crocodile' }
+];
+const NOUN = { crocodile:'鳄鱼', ball:'球', building:'楼房' };
+const EQUAL_TEXT = '两者一样自然';
+
+/* =====================================================================
+   2. 3D SPACE AND PROJECTION
+   World axes: +x right, +y up, +z toward the viewer; ground is y = 0.
+   Orthographic: depth changes image height only, never image size or x.
+   ===================================================================== */
+const SE = Math.sin(CFG.elevation*Math.PI/180), CE = Math.cos(CFG.elevation*Math.PI/180);
+const project = ([x,y,z]) => [x*CFG.unit, (z*SE - y*CE)*CFG.unit];
+const VIEW  = [0, SE, CE];
+const LIGHT = [-0.46, 0.77, 0.44]; // from the upper left; mirrored stimuli flip object, light and shading together
+
+const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const sub = (a,b) => [a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const mean = ps => [0,1,2].map(i => ps.reduce((s,p)=>s+p[i],0)/ps.length);
+
+/* Face with outward normal, oriented relative to an interior point. */
+function face(v, inside, col){
+  let n = cross(sub(v[1],v[0]), sub(v[2],v[0]));
+  if (Math.hypot(...n) < 1e-9 && v[3]) n = cross(sub(v[2],v[0]), sub(v[3],v[0]));
+  const len = Math.hypot(...n) || 1; n = n.map(c=>c/len);
+  if (dot(n, sub(mean(v), inside)) < 0){ n = n.map(c=>-c); v = [...v].reverse(); }
+  return { v, n, col };
+}
+/* Primitives return a "part": a list of faces painted together. */
+function ellipsoid(c, r, col, nLon=16, nLat=10, tilt=0){
+  const ct=Math.cos(tilt), st=Math.sin(tilt);
+  const pt = (i,j) => {
+    const th=Math.PI*j/nLat, ph=2*Math.PI*i/nLon;
+    const x=Math.sin(th)*Math.sin(ph), y=Math.cos(th), z=Math.sin(th)*Math.cos(ph);
+    return [c[0]+r[0]*x, c[1]+r[1]*(y*ct-z*st), c[2]+r[2]*(y*st+z*ct)];
+  };
+  const out=[];
+  for (let j=0;j<nLat;j++) for (let i=0;i<nLon;i++)
+    out.push(face([pt(i,j),pt(i+1,j),pt(i+1,j+1),pt(i,j+1)], c, typeof col==='function'?col((i+.5)/nLon,(j+.5)/nLat):col));
+  return out;
+}
+function box(c, [w,h,d], col){
+  const P=(a,b,e)=>[c[0]+a*w/2, c[1]+b*h/2, c[2]+e*d/2];
+  return [
+    [P(-1,-1,1),P(1,-1,1),P(1,1,1),P(-1,1,1)], [P(-1,-1,-1),P(1,-1,-1),P(1,1,-1),P(-1,1,-1)],
+    [P(-1,1,1),P(1,1,1),P(1,1,-1),P(-1,1,-1)], [P(-1,-1,1),P(1,-1,1),P(1,-1,-1),P(-1,-1,-1)],
+    [P(1,-1,1),P(1,1,1),P(1,1,-1),P(1,-1,-1)], [P(-1,-1,1),P(-1,1,1),P(-1,1,-1),P(-1,-1,-1)]
+  ].map(v=>face(v,c,col));
+}
+
+/* Colour: equal lightness and chroma for the three objects, hue only differs. */
+const COL = {
+  croc:[.66,.09,140], ball:[.66,.09,35], pale:[.90,.02,80], cube:[.70,.09,85], cylinder:[.70,.09,310],
+  wall:[.72,.035,250], glass:[.42,.045,250], trim:[.80,.025,250], door:[.34,.04,250], white:[.97,.01,90], black:[.25,.01,250]
+};
+function hex(L,C,H){
+  const a=C*Math.cos(H*Math.PI/180), b=C*Math.sin(H*Math.PI/180);
+  const l=(L+.3963377774*a+.2158037573*b)**3, m=(L-.1055613458*a-.0638541728*b)**3, s=(L-.0894841775*a-1.291485548*b)**3;
+  return '#'+[4.0767416621*l-3.3077115913*m+.2309699292*s, -1.2684380046*l+2.6097574011*m-.3413193965*s, -.0041960863*l-.7034186147*m+1.707614701*s]
+    .map(v=>{ v=Math.min(1,Math.max(0,v)); v=v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055; return Math.round(v*255).toString(16).padStart(2,'0'); }).join('');
+}
+const shade = (c,n) => hex(Math.min(.98, c[0]-.15+.018*Math.round(12*Math.max(0,dot(n,LIGHT)))), c[1], c[2]);
+
+/* ---------- Object models: each is a back-to-front list of parts ---------- */
+const MODELS = {
+  cube(){ return [box([0,.5,0],[1,1,1],COL.cube)]; },            // practice only
+  cylinder(){                                                     // practice only
+    const N=32, ring=y=>Array.from({length:N},(_,i)=>[.6*Math.sin(2*Math.PI*i/N),y,.6*Math.cos(2*Math.PI*i/N)]), lo=ring(0), hi=ring(1.15), c=[0,.55,0];
+    return [[...lo.map((p,i)=>face([p,lo[(i+1)%N],hi[(i+1)%N],hi[i]],c,COL.cylinder)), face(hi,c,COL.cylinder)]];
+  },
+  building(){
+    // Multi-storey block, turned corner-on by CFG.yaw. Both visible walls are identical,
+    // so neither counts as the building's own front.
+    const w=1.5, h=3.7, z=w/2, base=.42, parts=[box([0,h/2,0],[w,h,w],COL.wall)], win=[];
+    const pane=(u,y,a,b,col)=>{
+      const q=[[u-a,y-b],[u+a,y-b],[u+a,y+b],[u-a,y+b]];
+      win.push(face(q.map(([m,n])=>[m,n,z]),[u,y,0],col), face(q.map(([m,n])=>[-z,n,m]),[0,y,u],col), face(q.map(([m,n])=>[z,n,m]),[0,y,u],col));
+    };
+    pane(0,base,z,.022,COL.trim);                                   // ledge above the ground floor
+    [-.52,-.27,.27,.52].forEach(u=>pane(u,.21,.095,.12,COL.glass)); // ground-floor windows
+    pane(0,.16,.10,.16,COL.door);
+    for (let f=0;f<9;f++) for (let c=0;c<5;c++) pane((c-2)*.265,base+.21+f*.355,.075,.105,COL.glass);
+    parts.push(win, box([0,h+.04,0],[w+.08,.08,w+.08],COL.trim), box([-.2,h+.18,-.2],[.5,.2,.5],COL.wall), box([.35,h+.13,.3],[.24,.1,.24],COL.trim));
+    return parts;
+  },
+  crocodile(){
+    // Model faces -z. +y is vertical; rear/top projection sees the back and tail.
+    // Local geometry builders use the existing face() helper only.
+    const parts = [];
+    const tag = (part, anim) => Object.assign(part, {anim});
+    const olive = (l=0, c=0, h=0) => [
+      COL.croc[0]+l, Math.max(0, COL.croc[1]+c), COL.croc[2]+h
+    ];
+    const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
+    const mix = (a,b,t) => a+(b-a)*t;
+    const power = (x,p) => Math.sign(x)*Math.pow(Math.abs(x),p);
+
+    // Cross sections: z, half width, half height, centre height, squareness.
+    // Flattened broad head, muscular shoulders, low abdomen and laterally
+    // compressed, gently tapering tail. No separate spherical head or eyes.
+    const K = [
+      [-2.70,.022,.021,.280,.75],
+      [-2.66,.089,.055,.280,.71],
+      [-2.57,.144,.071,.285,.65],
+      [-2.43,.163,.077,.288,.65],
+      [-2.22,.184,.085,.299,.66],
+      [-1.96,.204,.095,.319,.70],
+      [-1.72,.229,.113,.340,.72],
+      [-1.50,.255,.135,.365,.75],
+      [-1.29,.297,.166,.389,.79],
+      [-1.11,.302,.181,.402,.83],
+      [-.94,.277,.190,.401,.85],
+      [-.76,.295,.212,.405,.87],
+      [-.58,.338,.239,.416,.86],
+      [-.30,.369,.257,.422,.83],
+      [0.00,.360,.259,.414,.83],
+      [.26,.308,.248,.397,.86],
+      [.47,.252,.232,.365,.90],
+      [.68,.209,.220,.335,.92],
+      [.90,.166,.199,.293,.92],
+      [1.12,.129,.172,.252,.94],
+      [1.34,.097,.142,.209,.95],
+      [1.56,.065,.109,.169,.96],
+      [1.76,.039,.073,.124,.98],
+      [1.94,.019,.036,.078,1.0],
+      [2.00,.004,.008,.055,1.0]
+    ];
+
+    // Monotone cubic interpolation, with no overshoots at the eye / neck.
+    const tangent = (i,m) => {
+      if(i===0) return (K[1][m]-K[0][m])/(K[1][0]-K[0][0]);
+      if(i===K.length-1)
+        return (K[i][m]-K[i-1][m])/(K[i][0]-K[i-1][0]);
+      const a=(K[i][m]-K[i-1][m])/(K[i][0]-K[i-1][0]);
+      const b=(K[i+1][m]-K[i][m])/(K[i+1][0]-K[i][0]);
+      return a*b<=0 ? 0 : 2*a*b/(a+b);
+    };
+    const at = z => {
+      z=clamp(z,K[0][0],K[K.length-1][0]);
+      let i=0;
+      while(i<K.length-2 && z>K[i+1][0]) i++;
+      const a=K[i], b=K[i+1], d=b[0]-a[0], t=(z-a[0])/d;
+      return [z,...[1,2,3,4].map(m=>{
+        const v=(2*t*t*t-3*t*t+1)*a[m]
+          +(t*t*t-2*t*t+t)*d*tangent(i,m)
+          +(-2*t*t*t+3*t*t)*b[m]
+          +(t*t*t-t*t)*d*tangent(i+1,m);
+        return clamp(v,Math.min(a[m],b[m]),Math.max(a[m],b[m]));
+      })];
+    };
+    // Gently lift the paired supraorbital ridges as part of the skull itself.
+    const browLift = (x,z,halfWidth) => {
+      const u=Math.abs(x)/halfWidth;
+      return .046*Math.exp(-(((z+1.23)/.17)**2))
+        *Math.exp(-(((u-.66)/.23)**2));
+    };
+    const skinPoint = (r,a) => {
+      const x=r[1]*power(Math.sin(a),r[4]);
+      return [x,r[3]+r[2]*power(Math.cos(a),r[4])
+        +(Math.cos(a)>0?browLift(x,r[0],r[1]):0),r[0]];
+    };
+    const top = (x,z) => {
+      const r=at(z);
+      return r[3]+r[2]*Math.pow(
+        Math.max(0,1-Math.pow(Math.abs(x/r[1]),2/r[4])),r[4]/2)
+        +browLift(x,z,r[1]);
+    };
+
+    // Slight pigmentation variation: desaturated, near COL.croc. The
+    // lower jaw seam is subtle; no exaggerated teeth, grin or nostrils.
+    const skinCol = (z,a) => {
+      const c=Math.cos(a);
+      const x=Math.abs(Math.sin(a));
+      const ripple=.008*Math.cos(21*z+5*x)+.005*Math.sin(37*z-17*x);
+      if(z< -1.02 && c<.04 && c>-.47)
+        return olive(-.055+ripple,-.012);
+      return olive(.018*c+ripple-(c>.5?.006:0),-.006);
+    };
+    const M=18;
+    const skin = (z0,z1) => {
+      const a=at(z0), b=at(z1), z=(z0+z1)/2;
+      const inside=[0,(a[3]+b[3])/2,z];
+      const out=[];
+      for(let i=0;i<M;i++){
+        const lo=2*Math.PI*(i-.5)/M, hi=2*Math.PI*(i+.5)/M;
+        out.push(face([
+          skinPoint(a,lo),skinPoint(a,hi),skinPoint(b,hi),skinPoint(b,lo)
+        ],inside,skinCol(z,(lo+hi)/2)));
+      }
+      return out;
+    };
+
+    // Local swept, flattened cross sections for robust joined limbs.
+    // Each row is [x,y,z, transverse radius, vertical radius].
+    const tube = (rows,col,n=10) => {
+      const rings=rows.map((r,i)=>{
+        const a=rows[Math.max(0,i-1)], b=rows[Math.min(rows.length-1,i+1)];
+        const dx=b[0]-a[0], dz=b[2]-a[2], len=Math.hypot(dx,dz)||1;
+        const ux=dz/len, uz=-dx/len;
+        return Array.from({length:n},(_,j)=>{
+          const t=2*Math.PI*j/n;
+          return [r[0]+r[3]*ux*Math.sin(t),
+                  r[1]+r[4]*Math.cos(t),
+                  r[2]+r[3]*uz*Math.sin(t)];
+        });
+      });
+      const out=[];
+      for(let i=0;i<rows.length-1;i++){
+        const a=rows[i], b=rows[i+1];
+        const inside=[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2];
+        for(let j=0;j<n;j++)
+          out.push(face([rings[i][j],rings[i][(j+1)%n],
+                         rings[i+1][(j+1)%n],rings[i+1][j]],inside,col));
+      }
+      // Close both ends, including the tiny tips of the toes.
+      for(const i of [0,rows.length-1]){
+        const r=rows[i], other=rows[i===0?1:i-1];
+        const inside=[mix(r[0],other[0],.1),mix(r[1],other[1],.1),
+                      mix(r[2],other[2],.1)];
+        out.push(face(rings[i],inside,col));
+      }
+      return out;
+    };
+
+    // The lean trunk exposes more of the angled, low-slung limbs.
+    // Bring forelimbs closer to the neck and hindlimbs to the hips.
+    // The fore elbow bends back; the hind knee bends forward.
+    for(const hind of [false,true]){
+      const z=hind?.34:-.90;
+      for(const s of [-1,1]){
+        const id='data-leg="'+((s<0)===!hind?'0':'.5')+'"';
+        const p=(x,y,dz,w,h)=>[s*x,y,z+dz,w,h];
+        const knee=hind?-.15:.145;
+        const ankle=hind?.10:-.145;
+        const kx=hind?.465:.430;
+        const ax=hind?.604:.586;
+
+        const foot=[];
+        const count=hind?4:5;
+        // A low palm and radiating individual digits, as in the reference.
+        // The hind foot fans outward/back; the fore foot fans outward/front.
+        const angle=hind?.65:-.91;
+        const ux=Math.cos(angle), uz=Math.sin(angle);
+        const px=ax+.032*ux, pz=ankle+.032*uz;
+        for(let j=0;j<count;j++){
+          const u=(j-(count-1)/2)/((count-1)/2);
+          const dir=angle+u*.88;
+          const length=(hind?.143:.133)*(.80+.20*(1-u*u));
+          const bx=px-.048*u*uz, bz=pz+.048*u*ux;
+          const tx=bx+length*Math.cos(dir), tz=bz+length*Math.sin(dir);
+          foot.push(...tube([
+            p(bx,.033,bz,.021,.030),
+            p(mix(bx,tx,.50),.025,mix(bz,tz,.50),.017,.025),
+            p(tx,.014,tz,.010,.014),
+            p(tx+.013*Math.cos(dir),.010,tz+.013*Math.sin(dir),.004,.008)
+          ],olive(-.035,-.007),8));
+        }
+        foot.push(...tube([
+          p(ax-.080,.093,ankle-(hind?.073:-.073),.061,.081),
+          p(ax-.011,.066,ankle,hind?.067:.061,.066),
+          p(px,.045,pz,hind?.070:.061,.045),
+          p(px+.044*ux,.030,pz+.044*uz,hind?.066:.057,.029),
+          p(px+.071*ux,.023,pz+.071*uz,.038,.023)
+        ],COL.croc,12));
+        parts.push(tag(foot,id+' data-w="1"'));
+
+        // Overlap the foot and elbow/knee to tolerate the original
+        // translation-only step motion without separating into floating pieces.
+        parts.push(tag(tube([
+          p(kx-.070,.185,knee*.57,.075,.092),
+          p(kx,.160,knee,hind?.092:.080,hind?.099:.086),
+          p(mix(kx,ax,.55),.109,mix(knee,ankle,.56),hind?.078:.068,hind?.095:.086),
+          p(ax,.072,ankle,hind?.075:.068,.071),
+          p(ax+.033,.055,ankle+(hind?.053:-.053),.057,.054)
+        ],olive(-.012,-.003),12),id+' data-w=".72"'));
+
+        // More muscular hind thigh; narrower forearm and visible folds.
+        parts.push(tag(tube([
+          p(.178,.280,0,hind?.105:.088,hind?.129:.108),
+          p(.271,.250,knee*.22,hind?.114:.096,hind?.124:.108),
+          p(.351,.205,knee*.69,hind?.106:.085,hind?.110:.093),
+          p(kx,.160,knee,hind?.091:.077,hind?.100:.087),
+          p(kx+.045,.142,knee+(hind?.012:-.012),.062,.070)
+        ],COL.croc,14),id+' data-w=".36"'));
+      }
+    }
+
+    // Low, broad, sculpted osteoderms. Each is a small bevelled scale,
+    // with a shallow longitudinal keel, not a row of dark pyramidal spikes.
+    const plate = (x,z,w,d,h,l) => {
+      const base=[[-1,-.60],[-.65,-1],[.65,-1],[1,-.60],
+                  [1,.60],[.65,1],[-.65,1],[-1,.60]];
+      const B=base.map(([a,b])=>{
+        const X=x+a*w, Z=z+b*d;
+        return [X,top(X,Z)-.012,Z];
+      });
+      const T=base.map(([a,b])=>{
+        const X=x+a*w*.67, Z=z+b*d*.78;
+        return [X,top(X,Z)+h*(.64+.24*(1-Math.abs(a))),Z];
+      });
+      const inside=[x,top(x,z),z], ridge=[x,top(x,z)+h,z];
+      const out=[];
+      for(let i=0;i<8;i++){
+        const j=(i+1)%8;
+        out.push(face([B[i],B[j],T[j],T[i]],inside,olive(l-.016,-.007)));
+        out.push(face([T[i],T[j],ridge],inside,olive(l,-.006)));
+      }
+      return out;
+    };
+
+    const armor = [];
+    // Nuchal armour and four staggered rows across the trunk.
+    for(let i=0;i<11;i++){
+      const z=-1.05+i*.13, r=at(z);
+      for(const s of [-1,1]){
+        armor.push({z, faces:plate(s*r[1]*.27,z,r[1]*.22,.055,.031,-.024)});
+        const zz=z+.054, rr=at(zz);
+        if(zz>-.96 && zz<.40)
+          armor.push({z:zz,faces:plate(s*rr[1]*.65,zz,rr[1]*.145,.052,.022,-.020)});
+      }
+    }
+    // Twin tail crests taper and meet into a single, low dorsal keel.
+    for(let z=.48;z<1.96;z+=.128){
+      const r=at(z), f=clamp((2-z)/1.52,0,1);
+      if(z<1.17){
+        for(const s of [-1,1])
+          armor.push({z,faces:plate(s*r[1]*.36,z,r[1]*.28,.054,
+                                     .022+.047*f,-.030)});
+      }else{
+        armor.push({z,faces:plate(0,z,r[1]*.60,.052*Math.max(.35,f+.25),
+                                   .014+.053*f,-.026)});
+      }
+    }
+
+    // Main mesh. The static body is sampled finely. Tail slices carry their
+    // matching scutes and overlap slightly, so they sway without visible gaps.
+    const bounds=[-2.70];
+    for(let z=-2.64;z<.4-1e-6;z+=.072) bounds.push(z);
+    bounds.push(.4);
+    for(let z=.50;z<2-1e-6;z+=.10) bounds.push(z);
+    bounds.push(2.0);
+
+    const endcap=(z,dir)=>{
+      const r=at(z), v=Array.from({length:M},(_,i)=>
+        skinPoint(r,2*Math.PI*(i-.5)/M));
+      return face(v,[0,r[3],z+dir*.01],COL.croc);
+    };
+    for(let i=0;i<bounds.length-1;i++){
+      const a=bounds[i], b=bounds[i+1], z=(a+b)/2;
+      const moving=z>.4;
+      const lo=moving?Math.max(.375,a-.027):a;
+      const hi=moving?Math.min(2,b+.027):b;
+      const mid=(lo+hi)/2;
+      const section=moving?[...skin(lo,mid),...skin(mid,hi)]:skin(lo,hi);
+      if(i===0) section.unshift(endcap(-2.70,1));
+      if(i===bounds.length-2) section.push(endcap(2,-1));
+      for(const p of armor)
+        if(p.z>=a && p.z<b) section.push(...p.faces);
+      parts.push(moving?tag(section,'data-tail="'+z.toFixed(3)+'"'):section);
+    }
+
+    // Recessed-looking lateral eyes on the integrated brow, plus tiny
+    // nostrils at the end of the snout. No eyeballs projecting over the skull.
+    for(const s of [-1,1]){
+      const ez=-1.24, ex=at(ez)[1]*.81, ey=top(ex,ez);
+      parts.push(ellipsoid([s*ex,ey-.004,ez],
+        [.019,.011,.036],olive(-.21,-.055),10,6));
+      parts.push(ellipsoid([s*.079,top(.079,-2.53)-.003,-2.53],
+        [.021,.009,.035],olive(-.17,-.036),10,6));
+    }
+    return parts;
+  }
+};
+
+/* ---------- Ball: exact sphere with a surface pattern that can be rolled ---------- */
+const BALL=(()=>{
+  // Three coloured panels as small patches on the unit sphere; pole axis slightly tilted.
+  const t=.45, u=.30, pt=(lon,lat)=>{
+    let x=Math.sin(lat)*Math.sin(lon), y=Math.cos(lat), z=Math.sin(lat)*Math.cos(lon);
+    [y,z]=[y*Math.cos(t)-z*Math.sin(t), y*Math.sin(t)+z*Math.cos(t)];
+    return [x*Math.cos(u)+y*Math.sin(u), y*Math.cos(u)-x*Math.sin(u), z];
+  };
+  const out=[], A=4, B=14, a0=.22, a1=Math.PI-.22;
+  for (let k=0;k<3;k++) for (let i=0;i<A;i++) for (let j=0;j<B;j++){
+    const lo=n=>(k*2+(i+n)/A-.5)*Math.PI/3, la=n=>a0+(a1-a0)*(j+n)/B;
+    out.push([pt(lo(0),la(0)),pt(lo(1),la(0)),pt(lo(1),la(1)),pt(lo(0),la(1))]);
+  }
+  return out;
+})();
+/* Visible panels after rolling away from the viewer (-z) by `angle` radians. */
+function ballPattern(radius,angle){
+  const c=Math.cos(angle), s=Math.sin(angle), R=radius*CFG.unit; let d='';
+  for (const q of BALL){
+    let seen=false;
+    const v=q.map(([x,y,z])=>{
+      let p=[x,y*c+z*s,z*c-y*s]; const depth=dot(p,VIEW);
+      if (depth>0) seen=true;
+      else { p=p.map((e,i)=>e-depth*VIEW[i]); const l=Math.hypot(...p)||1; p=p.map(e=>e/l); }   // clamp to the outline
+      return `${(p[0]*R).toFixed(1)} ${((p[2]*SE-p[1]*CE-CE)*R).toFixed(1)}`;
+    });
+    if (seen) d+='M'+v.join('L')+'Z';
+  }
+  return d;
+}
+function ballObject(size){
+  const r=size/2, R=r*CFG.unit, cy=-CE*R, C=a=>`<circle cy="${cy}" r="${R}" ${a}/>`;
+  return { k:r, halfW:r, halfD:r, bx:[-R,R], by:[cy-R,cy+R],
+    svg:`<ellipse rx="${R}" ry="${R*SE}" fill="#c3c3c0"/>${C('fill="#3a3d40" stroke="#3a3d40" stroke-width="4.5"')}${C(`fill="${hex(...COL.pale)}"`)}`+
+        `<path class="roll" d="${ballPattern(r,0)}" fill="${hex(...COL.ball)}"/>${C('fill="url(#ballShade)"')}` };
+}
+
+/* Scale a model so that sqrt(projected width x height) equals `size`; rest it on
+   the ground, centred at x = z = 0. Returns SVG markup plus world extents.       */
+const turn=(parts,deg)=>{
+  const c=Math.cos(deg*Math.PI/180), s=Math.sin(deg*Math.PI/180), R=p=>[p[0]*c+p[2]*s,p[1],p[2]*c-p[0]*s];
+  return parts.map(part=>Object.assign(part.map(f=>({v:f.v.map(R),n:R(f.n),col:f.col})),{anim:part.anim}));
+};
+/* Convex outline of ground points (x, z); one simple shape per part, always same winding. */
+function hull(ps){
+  ps=[...ps].sort((a,b)=>a[0]-b[0]||a[2]-b[2]);
+  const half=list=>{ const h=[]; for (const p of list){ while (h.length>1 && (h.at(-1)[0]-h.at(-2)[0])*(p[2]-h.at(-2)[2])-(h.at(-1)[2]-h.at(-2)[2])*(p[0]-h.at(-2)[0])<=1e-9) h.pop(); h.push(p); } h.pop(); return h; };
+  return half(ps).concat(half(ps.reverse()));
+}
+const cache = {};
+function getObject(name, size){
+  const id=name+size; if (cache[id]) return cache[id];
+  if (name==='ball') return cache[id]=ballObject(size);
+  const parts=turn(MODELS[name](),CFG.yaw[name]), vs=parts.flat().flatMap(f=>f.v);
+  const ext=(pts,i)=>{ let a=1/0,b=-1/0; for(const p of pts){ if(p[i]<a)a=p[i]; if(p[i]>b)b=p[i]; } return [a,b]; };
+  const q=vs.map(project), [ax,bx]=ext(q,0), [ay,by]=ext(q,1);
+  const k=size*CFG.unit/Math.sqrt((bx-ax)*(by-ay));
+  const X=ext(vs,0), Y=ext(vs,1), Z=ext(vs,2), o=[(X[0]+X[1])/2, Y[0], (Z[0]+Z[1])/2];
+  const T=p=>[(p[0]-o[0])*k,(p[1]-o[1])*k,(p[2]-o[2])*k];
+  const path=v=>'M'+v.map(p=>project(p).map(c=>+c.toFixed(1)).join(' ')).join('L')+'Z';
+  let shadow='', outline='', paint='', shadowA='', outlineA='';   // ...A: parts that move while walking
+  for (const part of parts){
+    const byCol=new Map(), edges=new Map(), an=part.anim, ground=[]; let ol='', pa='';
+    for (const f of part){
+      const v=f.v.map(T);
+      for (const p of v) ground.push([p[0],0,p[2]]);
+      if (dot(f.n,VIEW)<=1e-6) continue;
+      const d=path(v), c=shade(f.col,f.n);
+      byCol.set(c,(byCol.get(c)||'')+d);
+      const id=v.map(p=>p.map(e=>Math.round(e*1e5)).join()), pt=v.map(p=>project(p).map(e=>+e.toFixed(1)).join(' '));
+      pt.forEach((a,i)=>{ const j=(i+1)%pt.length, key=[id[i],id[j]].sort().join('|'), e=edges.get(key); edges.set(key,{n:(e?e.n:0)+1,d:a+'L'+pt[j]}); });
+    }
+    const sh=path(hull(ground));                              // straight-down shadow on y = 0
+    edges.forEach(e=>{ if (e.n===1) ol+='M'+e.d; });          // outline = edges bordering only one visible face
+    byCol.forEach((d,c)=>pa+=`<path d="${d}" fill="${c}" stroke="${c}" stroke-width="${an&&an.includes('tail')?1.8:.7}" stroke-linejoin="round"/>`);
+    if (an){ shadowA+=`<path ${an} data-ground="1" d="${sh}"/>`; outlineA+=`<path ${an} d="${ol}"/>`; paint+=`<g ${an}>${pa}</g>`; }
+    else { shadow+=sh; outline+=ol; paint+=pa; }
+  }
+  const pv=vs.map(p=>project(T(p)));
+  return cache[id]={
+    k, svg:`<g fill="#c3c3c0"><path d="${shadow}"/>${shadowA}</g><g fill="none" stroke="#3a3d40" stroke-width="4.5" stroke-linecap="round"><path d="${outline}"/>${outlineA}</g>${paint}`,
+    halfW:(X[1]-X[0])*k/2, halfD:(Z[1]-Z[0])*k/2, bx:ext(pv,0), by:ext(pv,1)
+  };
+}
+
+/* =====================================================================
+   3. STIMULI
+   ===================================================================== */
+const other=(pair,x)=>pair[0]===x?pair[1]:pair[0];
+const STIMULI = CONDITIONS.flatMap(c=>[0,1].map(mirrored=>{
+  const objs={};
+  c.pair.forEach(n=>objs[n]=getObject(n, n===c.larger?CFG.large:CFG.small));
+  const [a,b]=c.pair, W=2*objs[a].halfW+CFG.gap+2*objs[b].halfW, sgn=mirrored?-1:1;  // reflection x -> -x
+  const x={ [a]:sgn*(-W/2+objs[a].halfW), [b]:sgn*(W/2-objs[b].halfW) };
+  return { id:c.id+(mirrored?'_mirrored':'_original'), cond:c, mirrored, objs, x,
+    left:mirrored?b:a, right:mirrored?a:b, mover:c.mover, still:c.mover==='none'?c.pair.join('+'):other(c.pair,c.mover), larger:c.larger, smaller:other(c.pair,c.larger) };
+}));
+/* One depth offset for all stimuli: mover goes z = +DEPTH -> -DEPTH beside an object at z = 0.
+   In the static condition both objects stay at z = 0, shown for the same total time. */
+const DEPTH = Math.max(...STIMULI.filter(s=>s.mover!=='none').map(s=>s.objs[s.mover].halfD+s.objs[s.still].halfD)) + CFG.clearance;
+
+/* Practice scene for Task 2: same size, same movement, random sides. */
+function practiceStimulus(){
+  const pair=shuffle(['cube','cylinder']), objs={}, x={}; pair.forEach(n=>objs[n]=getObject(n,CFG.practice));
+  const [a,b]=pair, W=2*objs[a].halfW+CFG.gap+2*objs[b].halfW; x[a]=-W/2+objs[a].halfW; x[b]=W/2-objs[b].halfW;
+  return { id:'practice', cond:{ id:'practice', pair }, mirrored:0, objs, x, left:a, right:b, mover:'both', still:'none', larger:'none', smaller:'none' };
+}
+const moves=(stim,name)=>stim.mover===name || stim.mover==='both';
+
+const svg=(inner,cls='',vb=`${VB.x} ${VB.y} ${VB.w} ${VB.h}`)=>`<svg class="${cls}" viewBox="${vb}" aria-hidden="true">${inner}</svg>`;
+/* Neutral floor of square tiles at 45 degrees, i.e. 2:1 diamonds in the image. */
+const FLOOR=(()=>{ let d=''; const a=.5;
+  for (let i=-7;i<=7;i++) for (let j=-20;j<=20;j++) if (!(i&1) && !(j&1) || (i&1) && (j&1)){
+    const x=i*a, z=j*a;
+    d+='M'+[[x-a,0,z],[x,0,z-a],[x+a,0,z],[x,0,z+a]].map(p=>project(p).map(c=>+c.toFixed(1)).join(' ')).join('L')+'Z';
+  }
+  return svg(`<rect x="${VB.x}" y="${VB.y}" width="${VB.w}" height="${VB.h}" fill="#e4e4e2"/><path d="${d}" fill="none" stroke="#d2d2cf" stroke-width="1.5"/>`);
+})();
+/* Plain board for rebuilding: no tiles that could serve as a grid. */
+const BOARD=svg(`<rect x="${VB.x}" y="${VB.y}" width="${VB.w}" height="${VB.h}" fill="#e4e4e2"/>`);
+const randomShift=()=>({ x:(2*Math.random()-1)*SHIFT.x, depth:(2*Math.random()-1)*SHIFT.depth });
+const el=html=>{ const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstElementChild; };
+
+/* Body motion as a function of distance travelled, so it always matches the speed.
+   Ball: rolls without slipping (angle = distance / radius).
+   Crocodile: a planted foot stays fixed on the ground while the body passes over it,
+   then lifts and swings forward. In an orthographic view moving a part in 3D is exactly
+   a 2D shift, so each part only needs a translation.                                  */
+const GAIT={ reach:.25, duty:.58, lift:.09, sway:.15 };   // in model units; duty = share of cycle on the ground
+function poser(node,name,o){
+  if (name==='ball'){ const p=node.querySelector('.roll'); return dist=>p.setAttribute('d',ballPattern(o.k,dist/o.k)); }
+  if (name!=='crocodile') return null;
+  const u=o.k*CFG.unit, cycle=2*GAIT.reach/GAIT.duty*o.k;
+  const legs=[...node.querySelectorAll('[data-leg]')].map(e=>({e,ph:+e.dataset.leg,w:+e.dataset.w,g:!!e.dataset.ground}));
+  const tail=[...node.querySelectorAll('[data-tail]')].map(e=>({e,a:((+e.dataset.tail-.4)/1.6)**1.5}));
+  return dist=>{
+    const env=Math.max(0,Math.min(1,dist/cycle*2,(2*DEPTH-dist)/cycle*2)), phase=dist/cycle;   // start and stop standing
+    for (const L of legs){
+      const p=(phase+L.ph+GAIT.duty/2)%1; let z, up=0;
+      if (p<GAIT.duty) z=GAIT.reach*(2*p/GAIT.duty-1);
+      else { const q=(p-GAIT.duty)/(1-GAIT.duty); z=GAIT.reach*Math.cos(Math.PI*q); up=GAIT.lift*Math.sin(Math.PI*q); }
+      const y=env*L.w*(z*SE-(L.g?0:up*CE))*u;
+      L.e.setAttribute('transform',`translate(0 ${y.toFixed(2)})`);
+    }
+    for (const T of tail) T.e.setAttribute('transform',`translate(${(env*GAIT.sway*T.a*Math.sin(2*Math.PI*phase-1.2*T.a)*u).toFixed(2)} 0)`);
+  };
+}
+/* Each object is its own SVG layer; depth z becomes a pure vertical image shift. */
+function makeLayer(stim,name,at={x:0,depth:0}){
+  const node=el(svg(`<g transform="translate(${((stim.x[name]+at.x)*CFG.unit).toFixed(2)} 0)${stim.mirrored?' scale(-1 1)':''}">${stim.objs[name].svg}</g>`,'obj'));
+  const pose=moves(stim,name)?poser(node,name,stim.objs[name]):null;
+  const setZ=z=>{ const dy=project([0,0,z-at.depth])[1]; node.style.transform=`translate3d(0,${(dy/VB.h*100).toFixed(4)}%,0)`; if (pose) pose(DEPTH-z); };
+  setZ(moves(stim,name)?DEPTH:0);
+  return { node, setZ };
+}
+/* Constant velocity. Leaving the page mid-animation restarts it on return. */
+let hiddenCount=0;
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) hiddenCount++; });
+function animate(layers){   // layers that move; empty in the static condition
+  return new Promise(done=>{
+    let t0=null, seen=hiddenCount;
+    const total=TIME.holdStart+TIME.move+TIME.holdEnd;
+    const tick=now=>{
+      if (t0===null || seen!==hiddenCount){ t0=now; seen=hiddenCount; }
+      const t=now-t0, p=Math.min(1,Math.max(0,(t-TIME.holdStart)/TIME.move));
+      layers.forEach(l=>l.setZ(DEPTH*(1-2*p)));
+      t<total ? requestAnimationFrame(tick) : done();
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+/* =====================================================================
+   4. RANDOMISATION AND TIMING HELPERS
+   ===================================================================== */
+const shuffle=a=>{ a=[...a]; for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; };
+/* Random sequence of n items in which items occur as equally often as possible. */
+const balanced=(items,n)=>{ let r=[]; while(r.length<n) r=r.concat(shuffle(items)); return shuffle(r.slice(0,n)); };
+/* Fixed trial orders for participants 1-15, one per participant and task; all 30 differ.
+   Each character is a position in STIMULI (base 12). The two versions of a condition are never adjacent,
+   and across participants 1-12 every stimulus appears exactly once in every trial position.
+   Regenerate these if CONDITIONS changes. */
+const ORDERS={
+  sentence:[
+    '97b461a08253', '59482071b63a', '417592b8a306', '8b127a530469', '052b431968a7',
+    '6359a7421b80', '3a60b4279518', 'a8035694217b', 'b481396a7025', '70961b853a42',
+    '263a850b4791', '12a7083659b4', 'b3a712508469', '3a519084b726', 'a2796405318b'],
+  compose:[
+    '81b635742a09', '294308617b5a', 'a361502b4978', '729b14a03865', '37a841b69520',
+    '4b37a9056281', '50296348a71b', 'b50a27138496', '16829b3a5047', '0a74825916b3',
+    '68507a92b134', '9415b68703a2', '2875a16b9430', '25a168739b40', '683a294071b5']
+};
+const idNumber=id=>+(/\d+$/.exec(id)||[0])[0];                                   // P001 -> 1
+const participantNumber=id=>{ const n=idNumber(id); return n<=15 ? n : 0; };     // 0 = no fixed order
+/* Numbers above 15 get a new random order that follows the same no-repeat rule. */
+function trialOrder(task,id){
+  const n=participantNumber(id); if (n) return [...ORDERS[task][n-1]].map(c=>STIMULI[parseInt(c,12)]);
+  let t; do t=shuffle(STIMULI); while (t.some((s,i)=>i && s.cond===t[i-1].cond)); return t;
+}
+const PERMS=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const painted=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(performance.now()))));
+const pick=btns=>new Promise(r=>btns.forEach((b,i)=>b.onclick=e=>{
+  const t=performance.now(); btns.forEach(x=>x.onclick=null); r({i,t,pointer:e.pointerType||''}); }));
+
+/* =====================================================================
+   5. DATA
+   ===================================================================== */
+const COLUMNS=['participant_id','session_id','session_start','group','task_order','order_number','task','task_position','trial_index',
+  'stimulus_id','pair','larger_object','relative_size','moving_object','stationary_object','mirrored','left_object','right_object','shift_x','shift_depth',
+  'option_1','option_2','option_3','response','response_text','response_position','response_subject','response_subject_motion','response_subject_size','rt_ms',
+  'card_left','card_right','placement_order','first_placed','second_placed','first_placed_motion','first_placed_size','first_placed_scene_side','first_placed_card_side',
+  'rt_first_ms','rt_second_ms','rt_total_ms','first_grabbed','rt_first_grab_ms','rt_second_grab_ms','rt_done_ms',
+  'first_x','first_depth','second_x','second_depth','left_right_match','relative_error','first_error','second_error','adjustments','returned_drags','drag_log','practice_attempts','page_hidden_count','pointer_type','stage_width_px'];
+const toCSV=rows=>[COLUMNS,...rows.map(r=>COLUMNS.map(c=>r[c]??''))]
+  .map(r=>r.map(v=>/[",\r\n]/.test(v)?`"${String(v).replace(/"/g,'""')}"`:v).join(',')).join('\r\n')+'\r\n';
+const STORE='animation_task:';
+let session=null, running=false;
+const role=(s,n)=>n===s.mover?'moving':'stationary', sizeOf=(s,n)=>n===s.larger?'larger':'smaller';
+function save(row){
+  session.rows.push(row);
+  try{ localStorage.setItem(STORE+session.sid,JSON.stringify(session.rows)); }catch(e){ /* storage unavailable: data stay in memory */ }
+}
+function storedRows(){
+  const out=[];
+  try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(k.startsWith(STORE)) out.push(...JSON.parse(localStorage.getItem(k))); } }catch(e){}
+  return out.sort((a,b)=>a.session_start<b.session_start?-1:a.session_start>b.session_start?1:0);
+}
+function download(rows,name){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+toCSV(rows)],{type:'text/csv;charset=utf-8'}));
+  a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+window.addEventListener('beforeunload',e=>{ if(running){ e.preventDefault(); e.returnValue=''; } });
+
+/* =====================================================================
+   6. SCREENS AND TASKS
+   ===================================================================== */
+const app=document.getElementById('app');
+const show=html=>{ app.innerHTML=html; window.scrollTo(0,0); };
+const clicked=sel=>new Promise(r=>app.querySelector(sel).onclick=r);
+
+function setup(){
+  const q=new URLSearchParams(location.search), stored=storedRows();
+  show(`<form class="page" novalidate><h1>动画观看任务</h1>
+    <label for="pid">参与者编号</label>
+    <input type="text" id="pid" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <p class="small" style="margin:6px 0 0">请填写我发给你的编号，不要填写真实姓名。</p>
+    <p class="err" role="alert"></p><button class="main" style="margin-top:0">继续</button>
+    ${stored.length?'<button type="button" class="second" id="old">导出本机已保存的数据</button>':''}</form>`);
+  const form=app.querySelector('form'), pid=form.querySelector('#pid');
+  pid.value=q.get('pid')||'';
+  if (stored.length) form.querySelector('#old').onclick=()=>download(stored,'data_all_sessions.csv');
+  return new Promise(res=>form.onsubmit=e=>{
+    e.preventDefault();
+    const id=pid.value.trim(), err=form.querySelector('.err');
+    if(!/^[A-Za-z0-9_-]*$/.test(id) || !idNumber(id)){ err.textContent='编号不正确，请填写我发给你的编号。'; pid.focus(); return; }
+    res({id,group:idNumber(id)%2?'A':'B'});
+  });
+}
+
+const INSTR={
+  sentence:`<p>每个测试中，你会看到一段简短的动画。</p><p>随后屏幕上会出现三个选项。</p><p><strong>请选出你觉得更自然的说法。</strong></p><p>答案没有对错之分，凭第一感觉选择即可。</p>`,
+  compose:`<p>每个测试中，你会看到一段简短的动画，动画播放结束后会消失。</p><p>接着，你会看到刚才动画里出现的两个物体。</p><p><strong>你的任务是把它们逐个拖到空白画面里，放到合适的位置，还原动画结束时的画面。</strong></p><p>摆放完成后，请点击“完成”按钮。</p>`
+};
+async function instructions(task,part){
+  show(`<div class="page"><h1>第${part===1?'一':'二'}部分</h1>${part===2?'<p>第一部分已完成。你可以先休息一下。</p>':''}${INSTR[task]}<button class="main">${task==='compose'?'开始练习':'开始'}</button></div>`);
+  await clicked('.main');
+}
+function trialScreen(n,total,respClass=''){
+  show(`<div class="trial"><div class="progress">${total?`${n} / ${total}`:n}</div><div class="stage"></div>
+    <div class="side"><div class="prompt" role="status"></div><div class="resp off ${respClass}"></div></div></div>`);
+  return { stage:app.querySelector('.stage'), prompt:app.querySelector('.prompt'), resp:app.querySelector('.resp') };
+}
+async function present(stage,stim,at){
+  stage.innerHTML='<div class="cross">+</div>'; await wait(TIME.fixation);
+  stage.innerHTML=FLOOR;
+  const L={}; [stim.left,stim.right].forEach(n=>{ L[n]=makeLayer(stim,n,at); stage.append(L[n].node); });
+  await animate([stim.left,stim.right].filter(n=>moves(stim,n)).map(n=>L[n]));
+}
+const baseRow=(task,pos,n,s,at)=>({ participant_id:session.id, session_id:session.sid, session_start:session.start, group:session.group,
+  task_order:session.order.join('-'), order_number:participantNumber(session.id), task, task_position:pos, trial_index:n, stimulus_id:s.id, pair:s.cond.pair.join('-'),
+  larger_object:s.larger, relative_size:s.larger+'_larger', moving_object:s.mover, stationary_object:s.still, mirrored:s.mirrored, left_object:s.left, right_object:s.right,
+  shift_x:at.x.toFixed(2), shift_depth:at.depth.toFixed(2) });
+
+/* Task 1: sentence naturalness judgment */
+async function sentenceTrial(s,perm,n,total,pos){
+  const {stage,prompt,resp}=trialScreen(n,total), hid=hiddenCount, at=randomShift();
+  const base=[
+    { code:'left_of',  subject:s.left,  text:`${NOUN[s.left]}在${NOUN[s.right]}的左边` },
+    { code:'right_of', subject:s.right, text:`${NOUN[s.right]}在${NOUN[s.left]}的右边` },
+    { code:'equal',    subject:'',      text:EQUAL_TEXT }];
+  const opts=perm.map(i=>base[i]);
+  await present(stage,s,at);
+  resp.innerHTML=opts.map(o=>`<button class="opt">${o.text}</button>`).join('');
+  prompt.textContent='你觉得哪种说法更自然？'; resp.classList.remove('off');
+  const t0=await painted(), c=await pick([...resp.children]), o=opts[c.i];
+  save({ ...baseRow('sentence',pos,n,s,at), option_1:opts[0].text, option_2:opts[1].text, option_3:opts[2].text,
+    response:o.code, response_text:o.text, response_position:c.i+1, response_subject:o.subject||'none',
+    response_subject_motion:o.subject?role(s,o.subject):'none', response_subject_size:o.subject?sizeOf(s,o.subject):'none',
+    rt_ms:Math.round(c.t-t0), page_hidden_count:hiddenCount-hid, pointer_type:c.pointer, stage_width_px:Math.round(stage.clientWidth) });
+}
+
+/* Task 2: scene composition. Thumbnails share one scale, so relative size is preserved. */
+const CARD=Math.max(...Object.values(cache).flatMap(o=>[o.bx[1]-o.bx[0],o.by[1]-o.by[0]]))+24;
+function thumb(o,mirrored){
+  const cx=(o.bx[0]+o.bx[1])/2, cy=(o.by[0]+o.by[1])/2;
+  return svg(mirrored?`<g transform="translate(${2*cx} 0) scale(-1 1)">${o.svg}</g>`:o.svg,'',`${cx-CARD/2} ${cy-CARD/2} ${CARD} ${CARD}`);
+}
+/* Drag-and-drop composition.
+   Objects are dropped freely. A drop outside the board returns the object to where it was,
+   so an object that is on the board stays there and the placement order is unambiguous.
+   Positions are in scene units: x = right of centre, depth = away from the viewer.        */
+function dragCompose(s,cards,btn,stage,onBoth){
+  const box={}, node={}, pos={}, log={ drags:[], order:[], drop:[], lift:[], firstGrab:'', adjustments:0, returned:0, pointer:'' };
+  let drag=null;
+  cards.forEach(n=>{ const o=s.objs[n], p=6, y1=Math.max(o.by[1],o.halfD*SE*CFG.unit);   // include the ground shadow
+    box[n]={ x:o.bx[0]-p, y:o.by[0]-p, w:o.bx[1]-o.bx[0]+2*p, h:y1-o.by[0]+2*p }; });
+  const picture=n=>{ const b=box[n], c=2*b.x+b.w, g=s.objs[n].svg;
+    return svg(s.mirrored?`<g transform="translate(${c} 0) scale(-1 1)">${g}</g>`:g,'',`${b.x} ${b.y} ${b.w} ${b.h}`); };
+  const lim=(v,a,b)=>Math.min(Math.max(v,a),Math.max(a,b));
+  const put=(n,l,t)=>{                                           // l, t: top left corner in stage units
+    const b=box[n]; l=lim(l,0,VB.w-b.w); t=lim(t,0,VB.h-b.h);
+    if (!node[n]){ node[n]=el(`<div class="piece">${picture(n)}</div>`); node[n].onpointerdown=e=>start(e,n); stage.append(node[n]); }
+    const ox=l+VB.x+(s.mirrored?b.x+b.w:-b.x), oy=t+VB.y-b.y;     // image position of the object's ground point
+    node[n].style.cssText=`left:${l/VB.w*100}%;top:${t/VB.h*100}%;width:${b.w/VB.w*100}%;height:${b.h/VB.h*100}%;z-index:${1000+Math.round(oy)}`; // nearer covers farther
+    pos[n]={ l, t, x:ox/CFG.unit, depth:-oy/(CFG.unit*SE) };
+  };
+  function start(e,n){
+    if (drag || !e.isPrimary || e.button) return;
+    e.preventDefault(); const t1=performance.now();
+    const r=stage.getBoundingClientRect(), k=r.width/VB.w, b=box[n], placed=!!node[n], src=placed?node[n]:btn[cards.indexOf(n)];
+    const o=s.objs[n], cx=b.w/2, cy=(o.by[0]+o.by[1])/2-b.y;     // centre of the object itself, without its shadow
+    const ghost=el(`<div class="piece ghost" style="width:${b.w*k}px;height:${b.h*k}px">${picture(n)}</div>`);
+    const corner=ev=>[ev.clientX-cx*k, ev.clientY-cy*k];            // the centre follows the pointer
+    const move=ev=>{ if (ev.pointerId!==e.pointerId) return; const [x,y]=corner(ev); ghost.style.left=x+'px'; ghost.style.top=y+'px'; };
+    const end=ev=>{
+      if (ev.pointerId!==e.pointerId) return;
+      const t=performance.now(), R=stage.getBoundingClientRect(), [x,y]=corner(ev);
+      ['pointermove','pointerup','pointercancel'].forEach((k,i)=>window.removeEventListener(k,i?end:move));
+      ghost.remove(); src.classList.remove('lifted'); drag=null;
+      if (placed && Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)<4) return;   // a tap does not move a placed object
+      if (ev.type==='pointercancel' || ev.clientX<R.left || ev.clientX>R.right || ev.clientY<R.top || ev.clientY>R.bottom){ log.returned++; log.drags.push({n,t1,t}); return; }
+      put(n,(x-R.left)/k,(y-R.top)/k); log.drags.push({n,t1,t,x:pos[n].x,depth:pos[n].depth});
+      if (placed){ log.adjustments++; return; }
+      src.classList.add('used'); src.disabled=true; log.order.push(n); log.drop.push(t);
+      if (log.order.length===2) onBoth();
+    };
+    drag=n; log.firstGrab=log.firstGrab||n; if (!placed) log.lift[log.order.length]??=performance.now();   // first lift for each of the two placements
+    log.pointer=log.pointer||e.pointerType;
+    src.classList.add('lifted'); document.body.append(ghost); move(e);
+    window.addEventListener('pointermove',move); window.addEventListener('pointerup',end); window.addEventListener('pointercancel',end);
+  }
+  btn.forEach((b,i)=>{ b.onpointerdown=e=>{ if (!node[cards[i]]) start(e,cards[i]); }; b.oncontextmenu=e=>e.preventDefault(); });
+  return { log, pos };
+}
+async function composeTrial(s,sameSide,n,total,pos){
+  const {stage,prompt,resp}=trialScreen(n,total,'cards'), hid=hiddenCount, at=randomShift();
+  const cards=sameSide?[s.left,s.right]:[s.right,s.left];
+  await present(stage,s,at);
+  stage.innerHTML='<div class="cross"></div>'; await wait(TIME.blank);
+  stage.innerHTML=BOARD;
+  resp.innerHTML=cards.map((c,i)=>`<button class="card" aria-label="${i?'右侧':'左侧'}物体">${thumb(s.objs[c],s.mirrored)}</button>`).join('');
+  prompt.textContent='请拖动两个物体，还原动画结束时的画面'; resp.classList.remove('off');
+  const t0=await painted(); let both;
+  const ready=new Promise(r=>both=r), d=dragCompose(s,cards,[...resp.children],stage,both);
+  await ready;
+  prompt.textContent='摆放完成后，请点击“完成”按钮';
+  resp.className='resp'; resp.innerHTML='<button class="main" style="margin:0">完成</button>';
+  await clicked('.resp .main');
+  const t1=performance.now(), g=d.log, [a,b]=g.order, P=d.pos, ms=v=>Math.round(v), u=v=>v.toFixed(2);
+  // Offsets from the final frame as shown. The relative error compares the two offsets, so it ignores where on the board the pair was built.
+  const off=c=>[P[c].x-s.x[c]-at.x, P[c].depth-(moves(s,c)?DEPTH:0)-at.depth], A=off(a), B=off(b), err=v=>u(Math.hypot(...v));
+  if (s.id==='practice') return P[s.left].x<P[s.right].x && Math.hypot(B[0]-A[0],(B[1]-A[1])*SE)<=1;   // roughly right arrangement; order is not checked
+  save({ ...baseRow('composition',pos,n,s,at), practice_attempts:session.practice.attempts, card_left:cards[0], card_right:cards[1], placement_order:a+'>'+b, first_placed:a, second_placed:b,
+    first_placed_motion:role(s,a), first_placed_size:sizeOf(s,a), first_placed_scene_side:a===s.left?'left':'right', first_placed_card_side:a===cards[0]?'left':'right',
+    rt_first_ms:ms(g.drop[0]-t0), rt_second_ms:ms(g.drop[1]-g.drop[0]), rt_total_ms:ms(g.drop[1]-t0),
+    first_grabbed:g.firstGrab, rt_first_grab_ms:ms(g.lift[0]-t0), rt_second_grab_ms:ms(g.lift[1]-g.drop[0]), rt_done_ms:ms(t1-t0),
+    first_x:u(P[a].x), first_depth:u(P[a].depth), second_x:u(P[b].x), second_depth:u(P[b].depth), left_right_match:+(P[s.left].x<P[s.right].x),
+    relative_error:err([B[0]-A[0],B[1]-A[1]]), first_error:err(A), second_error:err(B), adjustments:g.adjustments, returned_drags:g.returned,
+    drag_log:g.drags.map(d=>[d.n,ms(d.t1-t0),ms(d.t-t0),...(d.x===undefined?['out']:[u(d.x),u(d.depth)])].join(' ')).join(' | '),   // object, picked up (ms), dropped (ms), x, depth
+    page_hidden_count:hiddenCount-hid, pointer_type:g.pointer, stage_width_px:Math.round(stage.clientWidth) });
+}
+
+/* One practice scene, repeated until the arrangement is roughly right; from the third miss on,
+   participants are also told to get in touch. Only the number of attempts is saved.        */
+async function practice(){
+  const P=session.practice={ attempts:0 };
+  for (let passed=false; !passed; ){
+    P.attempts++;
+    passed=await composeTrial(practiceStimulus(),Math.random()<.5,'练习',0,0);
+    show(`<div class="page">${passed?'<p>看来你已经理解了任务！接下来是正式测试。</p>':
+      '<p>两个物体的位置和动画结束时不太一样，请再试一次。</p>'+(P.attempts>=3?'<p>如果不清楚该怎么做，请直接联系我。</p>':'')}<button class="main">${passed?'开始':'再试一次'}</button></div>`);
+    await clicked('.main');
+  }
+}
+async function runTask(task,pos){
+  await instructions(task,pos);
+  if (task==='compose') await practice();
+  const trials=trialOrder(task,session.id), N=trials.length;
+  const arr=balanced(task==='sentence'?PERMS:[true,false],N);
+  for (let i=0;i<N;i++) await (task==='sentence'?sentenceTrial:composeTrial)(trials[i],arr[i],i+1,N,pos);
+}
+function finish(){
+  running=false;
+  const stamp=session.start.replace(/[-:]/g,'').slice(0,15), name=`data_${session.id}_${session.group}_${stamp}.csv`;
+  show(`<div class="page"><h1>全部完成，感谢你的参与</h1><p>请点击下方按钮保存数据，然后把文件发给我。</p>
+    <button class="main" id="dl">下载数据（CSV）</button><button class="second" id="cp">无法下载？复制数据</button>
+    <p class="small" role="status" id="msg" style="margin-top:12px"></p></div>`);
+  const msg=app.querySelector('#msg');
+  app.querySelector('#dl').onclick=()=>{ download(session.rows,name); msg.textContent='已开始下载。如果没有反应，请使用“复制数据”。'; };
+  app.querySelector('#cp').onclick=async()=>{
+    const text=toCSV(session.rows);
+    try{ await navigator.clipboard.writeText(text); msg.textContent='数据已复制，请粘贴发送给我。'; }
+    catch(e){
+      let ta=app.querySelector('textarea');
+      if(!ta){ ta=document.createElement('textarea'); ta.readOnly=true; ta.setAttribute('aria-label','数据'); app.querySelector('.page').append(ta); }
+      ta.value=text; ta.focus(); ta.select(); msg.textContent='请长按下方文字，全选并复制。';
+    }
+  };
+}
+async function main(){
+  const {id,group}=await setup();
+  session={ id, group, sid:Date.now().toString(36)+Math.random().toString(36).slice(2,6), start:new Date().toISOString(),
+    order:group==='A'?['sentence','composition']:['composition','sentence'], rows:[] };
+  running=true;
+  await runTask(session.order[0]==='sentence'?'sentence':'compose',1);
+  await runTask(session.order[1]==='sentence'?'sentence':'compose',2);
+  finish();
+}
+
+/* Experimenter-only stimulus sheet (#preview) */
+function preview(){
+  show('<div class="preview"></div>');
+  STIMULI.forEach(s=>{
+    const box=el(`<div><div class="stage">${FLOOR}</div>${s.id}<br>depth ±${DEPTH.toFixed(2)} · size ${CFG.large}:${CFG.small} · gap ${CFG.gap}</div>`), L={};
+    [s.left,s.right].forEach(n=>{ L[n]=makeLayer(s,n); box.firstElementChild.append(L[n].node); });
+    app.firstElementChild.append(box);
+    (async()=>{ for(;;) await animate([s.left,s.right].filter(n=>moves(s,n)).map(n=>L[n])); })();
+  });
+}
+location.hash==='#preview' ? preview() : main();
+</script>
+</body>
+</html>
