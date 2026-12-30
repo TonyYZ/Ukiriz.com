@@ -8,7 +8,11 @@
 <!--
   Experimenter notes
   - Open the file directly. Optional prefill: animation_task.html?pid=P001
-  - The participant number sets the task order. Odd (group A): sentence task, then composition task. Even (group B): the reverse.
+  - The participant number sets the order of the three tasks (6 orders) and of the two gesture blocks (2 orders).
+    Numbers 1-12 get one of the 12 combinations each; 13 onwards start again from the first.
+    Odd (group A): sentence task before composition task. Even (group B): the reverse.
+  - The gesture videos are in the folder "videos" (v1.mp4 to v8.mp4), which must be next to this file. They are copies with
+    neutral names, so that no player can show the condition; GESTURES below links them to the original file names.
   - animation_task.html#preview shows all 12 stimuli with their geometry (not linked from the participant interface).
   - Every completed trial is also saved in this browser's localStorage, so a reload does not lose data.
 -->
@@ -19,7 +23,7 @@ html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:17px/1.65 "PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",system-ui,sans-serif;-webkit-text-size-adjust:100%}
 button,input,textarea{font:inherit;color:inherit}
 button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer;user-select:none;-webkit-user-select:none}
-button:focus-visible,input:focus-visible{outline:3px solid #7d8794;outline-offset:2px}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #7d8794;outline-offset:2px}
 
 .page{max-width:30rem;margin:0 auto;padding:max(28px,6vh) 20px 40px}
 h1{font-size:1.4rem;line-height:1.4;margin:0 0 .8em;font-weight:600}
@@ -57,6 +61,27 @@ textarea{width:100%;height:9rem;margin-top:12px;font:12px/1.4 monospace;border:1
 .piece.ghost{position:fixed;z-index:9999;pointer-events:none;margin:0}
 .lifted,.card.lifted svg{opacity:0}
 .card.lifted{opacity:1}
+/* Gesture judgment task: all videos of a block on one page */
+.gestures{max-width:62rem;margin:0 auto;padding:20px 16px 40px}
+.gestures .progress{text-align:center;margin-bottom:12px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:20px;scroll-margin-top:8px}
+.item.missing{border-color:#9b2c1f}
+.item h2{font-size:1.1rem;line-height:1.4;font-weight:600;margin:0 0 10px}
+.item video{display:block;width:100%;height:auto;border-radius:6px;background:#d8d5cf}
+.item [hidden]{display:none}
+.item h3{font-size:1rem;line-height:1.5;font-weight:600;margin:22px 0 4px}
+.item .qs p,.item .q{margin:0 0 8px;font-weight:400}
+.item .qs .inf{margin:14px 0 6px;font-weight:600}
+.scale{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.scale label{position:relative;margin:0;font-weight:400}
+.scale input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.scale span{display:grid;place-items:center;height:46px;border:1px solid #9a9ea4;border-radius:8px}
+.scale input:checked+span{background:#3d4249;border-color:#3d4249;color:#fff}
+.scale input:focus-visible+span{outline:3px solid #7d8794;outline-offset:2px}
+.item textarea{display:block;height:6.5rem;margin:0;font:inherit;border-color:#9a9ea4;padding:8px 12px;resize:vertical}
+.gestures>.main{max-width:28rem;margin:0 auto}
+.gestures>.err{text-align:center;margin:0 0 8px}
+@media (min-width:800px){.item{display:grid;grid-template-columns:1.1fr 1fr;column-gap:24px}.item h2{grid-column:1/-1}.item h3:first-child{margin-top:0}}
 @media (hover:hover){.opt:hover,.second:hover{background:#fafafa;border-color:#5f656d}.card:not(.used):hover{border-color:#3d4249}}
 @media (orientation:landscape) and (max-height:560px){
   .trial{--chrome:52px;grid-template-columns:auto minmax(0,24rem);justify-content:center;column-gap:28px;align-items:center;row-gap:4px}
@@ -100,6 +125,20 @@ const CONDITIONS = [
 ];
 const NOUN = { crocodile:'鳄鱼', ball:'球', building:'楼房' };
 const EQUAL_TEXT = '两者一样自然';
+
+/* Gesture videos: src is the neutral copy that is played, file the original name written to the data. */
+const GESTURES = {
+  'eat-up': [
+    { src:'videos/v1.mp4', file:'eat-up_SVO.mp4', condition:'SVO', w:1136 },
+    { src:'videos/v2.mp4', file:'eat-up_SOV.mp4', condition:'SOV', w:1136 },
+    { src:'videos/v3.mp4', file:'eat-up_OSV.mp4', condition:'OSV', w:1136 }],
+  'spit-out': [
+    { src:'videos/v4.mp4', file:'spit-out_SVO.mp4', condition:'SVO', w:1120 },
+    { src:'videos/v5.mp4', file:'spit-out_OSV.mp4', condition:'OSV', w:1104 },
+    { src:'videos/v6.mp4', file:'spit-out_SOV_compatible.mp4', condition:'SOV_compatible', w:1104 },
+    { src:'videos/v7.mp4', file:'spit-out_SOV_neutral.mp4', condition:'SOV_neutral', w:1104 },
+    { src:'videos/v8.mp4', file:'spit-out_SOV_incompatible.mp4', condition:'SOV_incompatible', w:1104 }]
+};
 
 /* =====================================================================
    2. 3D SPACE AND PROJECTION
@@ -571,7 +610,7 @@ const STIMULI = CONDITIONS.flatMap(c=>[0,1].map(mirrored=>{
    In the static condition both objects stay at z = 0, shown for the same total time. */
 const DEPTH = Math.max(...STIMULI.filter(s=>s.mover!=='none').map(s=>s.objs[s.mover].halfD+s.objs[s.still].halfD)) + CFG.clearance;
 
-/* Practice scene for Task 2: same size, same movement, random sides. */
+/* Practice scene for the composition task: same size, same movement, random sides. */
 function practiceStimulus(){
   const pair=shuffle(['cube','cylinder']), objs={}, x={}; pair.forEach(n=>objs[n]=getObject(n,CFG.practice));
   const [a,b]=pair, W=2*objs[a].halfW+CFG.gap+2*objs[b].halfW; x[a]=-W/2+objs[a].halfW; x[b]=W/2-objs[b].halfW;
@@ -664,6 +703,28 @@ const ORDERS={
 };
 const idNumber=id=>+(/\d+$/.exec(id)||[0])[0];                                   // P001 -> 1
 const participantNumber=id=>{ const n=idNumber(id); return n<=15 ? n : 0; };     // 0 = no fixed order
+/* Full counterbalancing: 6 task orders x 2 gesture block orders, one combination per number 1-12, then repeating. */
+function design(id){
+  const n=idNumber(id)-1, k=Math.floor(n/2);
+  const order=n%2 ? ['composition','sentence'] : ['sentence','composition'];
+  order.splice(k%3,0,'gesture');                                                  // gesture task first, second or third
+  return { order, blocks:k%2 ? ['spit-out','eat-up'] : ['eat-up','spit-out'] };
+}
+/* The two inferences rated for every video of a block: [target, alternative]. */
+const INFERENCES={
+  'eat-up':['鳄鱼吞下了球。','鳄鱼在球附近闭上了嘴。'],
+  'spit-out':['鳄鱼把球吐了出来。','鳄鱼在一个球附近吐出了某样东西。']
+};
+/* Video orders within each block, shuffled in advance and fixed for participants 1-15. Digits are positions in GESTURES.
+   Participants 1-12: every eat-up order is used twice (once per block order); all spit-out orders differ, and every
+   spit-out video is in every position 2 or 3 times. Numbers above 15 get a new random order. */
+const VIDEO_ORDERS={
+  'eat-up':['321','132','312','132','312','213','123','231','123','231','321','213','213','321','132'],
+  'spit-out':['51243','54132','41532','42135','43251','35421','31524','23145','25413','52314','14253','12345','15324','34512','23451']
+};
+function videoOrder(block,id){
+  const n=participantNumber(id); return n ? [...VIDEO_ORDERS[block][n-1]].map(d=>GESTURES[block][d-1]) : shuffle(GESTURES[block]);
+}
 /* Numbers above 15 get a new random order that follows the same no-repeat rule. */
 function trialOrder(task,id){
   const n=participantNumber(id); if (n) return [...ORDERS[task][n-1]].map(c=>STIMULI[parseInt(c,12)]);
@@ -679,6 +740,7 @@ const pick=btns=>new Promise(r=>btns.forEach((b,i)=>b.onclick=e=>{
    5. DATA
    ===================================================================== */
 const COLUMNS=['participant_id','session_id','session_start','group','task_order','order_number','task','task_position','trial_index',
+  'gesture_block_order','gesture_block','gesture_block_position','video_position','video_filename','gesture_condition','acceptability','target_inference','alternative_inference','comments','video_plays','video_completions',
   'stimulus_id','pair','larger_object','relative_size','moving_object','stationary_object','mirrored','left_object','right_object','shift_x','shift_depth',
   'option_1','option_2','option_3','response','response_text','response_position','response_subject','response_subject_motion','response_subject_size','rt_ms',
   'card_left','card_right','placement_order','first_placed','second_placed','first_placed_motion','first_placed_size','first_placed_scene_side','first_placed_card_side',
@@ -732,11 +794,12 @@ function setup(){
 }
 
 const INSTR={
+  gesture:`<p>本调查旨在研究人们如何理解和评价不同的手势表达。</p><p>接下来，你将观看一系列视频。视频中的人正在与一个孩子讲话，希望让自己的表达更加生动。视频包含音频，请确保声音已开启。</p><p>每组视频及其对应的问题将在同一页面呈现。你可以自由切换、反复观看视频，并在提交前修改自己的回答。</p><p>答案没有对错之分，请根据自己的理解和直觉作答。</p>`,
   sentence:`<p>每个测试中，你会看到一段简短的动画。</p><p>随后屏幕上会出现三个选项。</p><p><strong>请选出你觉得更自然的说法。</strong></p><p>答案没有对错之分，凭第一感觉选择即可。</p>`,
   compose:`<p>每个测试中，你会看到一段简短的动画，动画播放结束后会消失。</p><p>接着，你会看到刚才动画里出现的两个物体。</p><p><strong>你的任务是把它们逐个拖到空白画面里，放到合适的位置，还原动画结束时的画面。</strong></p><p>摆放完成后，请点击“完成”按钮。</p>`
 };
 async function instructions(task,part){
-  show(`<div class="page"><h1>第${part===1?'一':'二'}部分</h1>${part===2?'<p>第一部分已完成。你可以先休息一下。</p>':''}${INSTR[task]}<button class="main">${task==='compose'?'开始练习':'开始'}</button></div>`);
+  show(`<div class="page"><h1>第${'一二三'[part-1]}部分</h1>${part>1?`<p>第${'一二三'[part-2]}部分已完成。你可以先休息一下。</p>`:''}${INSTR[task]}<button class="main">${task==='compose'?'开始练习':'开始'}</button></div>`);
   await clicked('.main');
 }
 function trialScreen(n,total,respClass=''){
@@ -750,12 +813,61 @@ async function present(stage,stim,at){
   const L={}; [stim.left,stim.right].forEach(n=>{ L[n]=makeLayer(stim,n,at); stage.append(L[n].node); });
   await animate([stim.left,stim.right].filter(n=>moves(stim,n)).map(n=>L[n]));
 }
-const baseRow=(task,pos,n,s,at)=>({ participant_id:session.id, session_id:session.sid, session_start:session.start, group:session.group,
-  task_order:session.order.join('-'), order_number:participantNumber(session.id), task, task_position:pos, trial_index:n, stimulus_id:s.id, pair:s.cond.pair.join('-'),
+const commonRow=(task,pos,n)=>({ participant_id:session.id, session_id:session.sid, session_start:session.start, group:session.group,
+  task_order:session.order.join('-'), order_number:participantNumber(session.id), task, task_position:pos, trial_index:n, gesture_block_order:session.blocks.join('_') });
+const baseRow=(task,pos,n,s,at)=>({ ...commonRow(task,pos,n), stimulus_id:s.id, pair:s.cond.pair.join('-'),
   larger_object:s.larger, relative_size:s.larger+'_larger', moving_object:s.mover, stationary_object:s.still, mirrored:s.mirrored, left_object:s.left, right_object:s.right,
   shift_x:at.x.toFixed(2), shift_depth:at.depth.toFixed(2) });
 
-/* Task 1: sentence naturalness judgment */
+/* Gesture judgment: one page per block. Videos can be replayed and answers changed until the page is submitted. */
+async function gestureBlock(block,bpos,first,pos){
+  const vids=videoOrder(block,session.id).map(v=>({...v,plays:0,ends:0})), hid=hiddenCount;
+  const scale=(name,label)=>`<div class="scale" role="radiogroup" aria-label="${label}">${[1,2,3,4,5,6,7].map(k=>`<label><input type="radio" name="${name}" value="${k}"><span>${k}</span></label>`).join('')}</div>`;
+  show(`<form class="gestures" novalidate><div class="progress">${bpos} / ${session.blocks.length}</div>
+    ${vids.map((v,i)=>`<section class="item"><h2>视频 ${i+1}</h2>
+      <div><video controls playsinline webkit-playsinline preload="metadata" controlslist="nodownload noremoteplayback" disablepictureinpicture
+        aria-label="视频 ${i+1}" style="aspect-ratio:${v.w}/720" src="${v.src}#t=0.001"></video>
+        <button type="button" class="second" hidden>视频加载失败，点击重试</button></div>
+      <div class="qs"><h3>自然度</h3>
+        <p>你觉得视频最后的那一连串手势自然吗？<br>（1 = 完全不自然；7 = 非常自然）</p>${scale('acceptability'+i,'自然度')}
+        <h3>对视频内容的理解</h3>
+        <p>根据整个视频，你在多大程度上能够得出以下结论？请分别评分。<br>（1 = 完全无法得出；7 = 可以非常明确地得出）</p>
+        ${INFERENCES[block].map((t,j)=>`<p class="inf">${t}</p>${scale(['target','alternative'][j]+i,t)}`).join('')}
+        <h3>其他理解或意见（选填）</h3>
+        <label class="q" for="c${i}">如果你对视频有其他理解，或有任何想补充的内容，可以写在这里。</label>
+        <textarea id="c${i}" autocomplete="off"></textarea></div></section>`).join('')}
+    <p class="err" role="alert"></p><button class="main">继续</button></form>`);
+  const form=app.querySelector('form'), items=[...form.querySelectorAll('.item')], err=form.querySelector('.err'), players=[...form.querySelectorAll('video')];
+  const rating=(q,i)=>form.querySelector(`input[name="${q}${i}"]:checked`)?.value||'';
+  const complete=i=>['acceptability','target','alternative'].every(q=>rating(q,i));       // comments are optional
+  let pointer='';
+  form.addEventListener('pointerdown',e=>pointer=e.pointerType);
+  players.forEach((p,i)=>{
+    const retry=items[i].querySelector('.second');
+    p.onplay=()=>{ if(p.currentTime<.5) vids[i].plays++; players.forEach(o=>o!==p && o.pause()); };   // one video at a time
+    p.onended=()=>vids[i].ends++;
+    p.oncontextmenu=e=>e.preventDefault();
+    p.onerror=()=>retry.hidden=false;
+    retry.onclick=()=>{ retry.hidden=true; p.load(); };
+  });
+  form.oninput=()=>{ items.forEach((it,i)=>{ if(complete(i)) it.classList.remove('missing'); }); if(!form.querySelector('.missing')) err.textContent=''; };
+  await new Promise(res=>form.onsubmit=e=>{
+    e.preventDefault();
+    const todo=items.map((_,i)=>i).filter(i=>!complete(i));
+    items.forEach((it,i)=>it.classList.toggle('missing',todo.includes(i)));
+    if (!todo.length) return res();
+    err.textContent=`请完成所有评分后再继续（未完成：视频 ${todo.map(i=>i+1).join('、')}）。`;
+    items[todo[0]].scrollIntoView({behavior:'smooth',block:'start'});
+  });
+  players.forEach(p=>p.pause());
+  vids.forEach((v,i)=>save({ ...commonRow('gesture',pos,first+i), gesture_block:block, gesture_block_position:bpos, video_position:i+1,
+    video_filename:v.file, gesture_condition:v.condition, acceptability:rating('acceptability',i), target_inference:rating('target',i), alternative_inference:rating('alternative',i),
+    comments:items[i].querySelector('textarea').value, video_plays:v.plays, video_completions:v.ends,
+    page_hidden_count:hiddenCount-hid, pointer_type:pointer }));
+  return first+vids.length;
+}
+
+/* Sentence naturalness judgment */
 async function sentenceTrial(s,perm,n,total,pos){
   const {stage,prompt,resp}=trialScreen(n,total), hid=hiddenCount, at=randomShift();
   const base=[
@@ -773,7 +885,7 @@ async function sentenceTrial(s,perm,n,total,pos){
     rt_ms:Math.round(c.t-t0), page_hidden_count:hiddenCount-hid, pointer_type:c.pointer, stage_width_px:Math.round(stage.clientWidth) });
 }
 
-/* Task 2: scene composition. Thumbnails share one scale, so relative size is preserved. */
+/* Scene composition. Thumbnails share one scale, so relative size is preserved. */
 const CARD=Math.max(...Object.values(cache).flatMap(o=>[o.bx[1]-o.bx[0],o.by[1]-o.by[0]]))+24;
 function thumb(o,mirrored){
   const cx=(o.bx[0]+o.bx[1])/2, cy=(o.by[0]+o.by[1])/2;
@@ -868,6 +980,7 @@ async function practice(){
 }
 async function runTask(task,pos){
   await instructions(task,pos);
+  if (task==='gesture'){ let n=1; for (let b=0;b<session.blocks.length;b++) n=await gestureBlock(session.blocks[b],b+1,n,pos); return; }
   if (task==='compose') await practice();
   const trials=trialOrder(task,session.id), N=trials.length;
   const arr=balanced(task==='sentence'?PERMS:[true,false],N);
@@ -894,10 +1007,9 @@ function finish(){
 async function main(){
   const {id,group}=await setup();
   session={ id, group, sid:Date.now().toString(36)+Math.random().toString(36).slice(2,6), start:new Date().toISOString(),
-    order:group==='A'?['sentence','composition']:['composition','sentence'], rows:[] };
+    ...design(id), rows:[] };
   running=true;
-  await runTask(session.order[0]==='sentence'?'sentence':'compose',1);
-  await runTask(session.order[1]==='sentence'?'sentence':'compose',2);
+  for (const [i,task] of session.order.entries()) await runTask(task==='composition'?'compose':task,i+1);
   finish();
 }
 
