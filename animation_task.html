@@ -2379,24 +2379,37 @@
           download(session.rows, name);
           msg.textContent = '已开始下载。如果没有反应，请使用“复制数据”。';
         };
-        app.querySelector('#cp').onclick = async () => {
+        /* The data are always shown in a box as well, so they can be copied by hand if the browser blocks copying. */
+        const cp = app.querySelector('#cp');
+        cp.onclick = async () => {
           const text = toCSV(session.rows);
-          try {
-            await navigator.clipboard.writeText(text);
-            msg.textContent = '数据已复制，请粘贴发送给我。';
-          } catch (e) {
-            let ta = app.querySelector('textarea');
-            if (!ta) {
-              ta = document.createElement('textarea');
-              ta.readOnly = true;
-              ta.setAttribute('aria-label', '数据');
-              app.querySelector('.page').append(ta);
-            }
-            ta.value = text;
-            ta.focus();
-            ta.select();
-            msg.textContent = '请长按下方文字，全选并复制。';
+          let ta = app.querySelector('textarea'),
+            ok = false;
+          if (!ta) {
+            ta = document.createElement('textarea');
+            ta.readOnly = true;
+            ta.setAttribute('aria-label', '数据');
+            app.querySelector('.page').append(ta);
           }
+          ta.value = text;
+          ta.focus();
+          ta.setSelectionRange(0, text.length);
+          try {
+            ok = document.execCommand('copy');
+          } catch (e) {}
+          if (!ok)
+            try {
+              await Promise.race([
+                navigator.clipboard.writeText(text),
+                new Promise((_, no) => setTimeout(no, 1000)), // some browsers never answer
+              ]);
+              ok = true;
+            } catch (e) {}
+          cp.textContent = ok ? '✓ 数据已复制' : '无法自动复制';
+          msg.className = '';
+          msg.textContent = ok
+            ? '数据已复制，请粘贴发送给我。'
+            : '请点击下方文字，全选并复制，然后发送给我。';
         };
       }
       async function main() {
